@@ -768,6 +768,9 @@ app.post(
       if (student.assignment.isFinalized) {
         throw new AppError(409, 'Finalized records cannot be changed.');
       }
+      if (type === 'final' && !student.reports.progress) {
+        throw new AppError(409, 'A progress report must be uploaded before the final report.');
+      }
 
       const previousReport = student.reports[type];
       const client = await pool.connect();
