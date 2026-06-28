@@ -1,11 +1,37 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useRoute } from 'vue-router';
-import { API_BASE_URL, assignStudents, fetchAdminOverview, fetchAdminStudents, fetchAdminTeachers, importStudents, importTeachers } from '../api.js';
-import { describeApiError, formatDateTime, formatGrade, statusLabels, toCsvField } from '../utils.js';
+import {
+  API_BASE_URL,
+  assignStudents,
+  fetchAdminOverview,
+  fetchAdminStudents,
+  fetchAdminTeachers,
+  importStudents,
+  importTeachers,
+} from '../api.js';
+import {
+  describeApiError,
+  formatDateTime,
+  formatGrade,
+  statusLabels,
+  toCsvField,
+} from '../utils.js';
 
 const route = useRoute();
-const activeTab = computed(() => route.meta.tab || 'overview');
+const activeTab = computed(() => {
+  if (route.path.startsWith('/admin/students')) {
+    return 'students';
+  }
+  if (route.path.startsWith('/admin/teachers')) {
+    return 'teachers';
+  }
+  if (route.path.startsWith('/admin/assignments')) {
+    return 'assignments';
+  }
+  return 'overview';
+});
+const activeImportRole = computed(() => (activeTab.value === 'teachers' ? 'teacher' : 'student'));
 
 const teachers = ref([]);
 const students = ref([]);
@@ -34,21 +60,127 @@ const overviewFilters = reactive({
 
 const studentCsvFile = ref(null);
 const teacherCsvFile = ref(null);
-const studentImportMessage = ref('');
-const studentImportError = ref('');
-const teacherImportMessage = ref('');
-const teacherImportError = ref('');
+const importMessages = reactive({
+  student: '',
+  teacher: '',
+});
+const importErrors = reactive({
+  student: '',
+  teacher: '',
+});
+const manualMessages = reactive({
+  student: '',
+  teacher: '',
+});
+const manualErrors = reactive({
+  student: '',
+  teacher: '',
+});
 
-const manualRows = ref([createEmptyStudentRow()]);
-const manualImportMessage = ref('');
-const manualImportError = ref('');
+const manualRows = reactive({
+  student: [createEmptyManualRow('student')],
+  teacher: [createEmptyManualRow('teacher')],
+});
 
 const selectedTeacherId = ref('');
 const selectedStudentIds = ref([]);
 const assignmentMessage = ref('');
 const assignmentError = ref('');
 
-function createEmptyStudentRow() {
+const importConfigs = {
+  student: {
+    title: 'Students',
+    csvLabel: 'student',
+    roleValue: 'student',
+    importActionLabel: 'Import Students',
+    manualActionLabel: 'Submit Manual Students',
+    csvFileRef: studentCsvFile,
+    importApi: importStudents,
+    headers: [
+      { key: 'username', label: 'Username', type: 'text' },
+      { key: 'password', label: 'Password', type: 'text' },
+      { key: 'studentNumber', label: 'Student No.', type: 'text' },
+      { key: 'name', label: 'Name', type: 'text' },
+      { key: 'email', label: 'Email', type: 'email' },
+      { key: 'program', label: 'Program', type: 'text' },
+    ],
+    csvHeader: [
+      'username',
+      'password',
+      'role',
+      'is_active',
+      'student_number',
+      'name',
+      'email',
+      'program',
+    ],
+    csvRow(row) {
+      return [
+        row.username.trim(),
+        row.password,
+        'student',
+        row.isActive ? 'true' : 'false',
+        row.studentNumber.trim(),
+        row.name.trim(),
+        row.email.trim(),
+        row.program.trim(),
+      ];
+    },
+  },
+  teacher: {
+    title: 'Teachers',
+    csvLabel: 'teacher',
+    roleValue: 'teacher',
+    importActionLabel: 'Import Teachers',
+    manualActionLabel: 'Submit Manual Teachers',
+    csvFileRef: teacherCsvFile,
+    importApi: importTeachers,
+    headers: [
+      { key: 'username', label: 'Username', type: 'text' },
+      { key: 'password', label: 'Password', type: 'text' },
+      { key: 'staffNumber', label: 'Staff No.', type: 'text' },
+      { key: 'name', label: 'Name', type: 'text' },
+      { key: 'email', label: 'Email', type: 'email' },
+      { key: 'department', label: 'Department', type: 'text' },
+    ],
+    csvHeader: [
+      'username',
+      'password',
+      'role',
+      'is_active',
+      'staff_number',
+      'name',
+      'email',
+      'department',
+    ],
+    csvRow(row) {
+      return [
+        row.username.trim(),
+        row.password,
+        'teacher',
+        row.isActive ? 'true' : 'false',
+        row.staffNumber.trim(),
+        row.name.trim(),
+        row.email.trim(),
+        row.department.trim(),
+      ];
+    },
+  },
+};
+
+function createEmptyManualRow(role) {
+  if (role === 'teacher') {
+    return {
+      username: '',
+      password: '',
+      isActive: true,
+      staffNumber: '',
+      name: '',
+      email: '',
+      department: '',
+    };
+  }
+
   return {
     username: '',
     password: '',
@@ -70,12 +202,14 @@ function isManualRowEmpty(row) {
 }
 
 function resetMessages() {
-  studentImportMessage.value = '';
-  studentImportError.value = '';
-  teacherImportMessage.value = '';
-  teacherImportError.value = '';
-  manualImportMessage.value = '';
-  manualImportError.value = '';
+  importMessages.student = '';
+  importMessages.teacher = '';
+  importErrors.student = '';
+  importErrors.teacher = '';
+  manualMessages.student = '';
+  manualMessages.teacher = '';
+  manualErrors.student = '';
+  manualErrors.teacher = '';
   assignmentMessage.value = '';
   assignmentError.value = '';
 }
@@ -126,105 +260,69 @@ async function refreshAll() {
   await Promise.all([loadTeachers(), loadStudents(), loadOverview()]);
 }
 
-async function submitStudentCsvImport() {
-  if (!studentCsvFile.value) {
-    studentImportError.value = 'Choose a CSV file first.';
+function setCsvFile(role, file) {
+  importConfigs[role].csvFileRef.value = file;
+}
+
+async function submitCsvImport(role) {
+  const config = importConfigs[role];
+
+  if (!config.csvFileRef.value) {
+    importErrors[role] = 'Choose a CSV file first.';
     return;
   }
 
   resetMessages();
 
   try {
-    const data = await importStudents(studentCsvFile.value);
-    studentImportMessage.value = `Imported ${data.insertedCount} students.`;
-    studentCsvFile.value = null;
+    const data = await config.importApi(config.csvFileRef.value);
+    importMessages[role] = `Imported ${data.insertedCount} ${role === 'student' ? 'students' : 'teachers'}.`;
+    config.csvFileRef.value = null;
     await refreshAll();
   } catch (error) {
-    studentImportError.value = describeApiError(error);
+    importErrors[role] = describeApiError(error);
   }
 }
 
-async function submitTeacherCsvImport() {
-  if (!teacherCsvFile.value) {
-    teacherImportError.value = 'Choose a CSV file first.';
-    return;
-  }
+function buildManualCsv(role, rows) {
+  const config = importConfigs[role];
+  const csvRows = rows.map((row) => config.csvRow(row).map(toCsvField).join(','));
+  return [config.csvHeader.join(','), ...csvRows].join('\n');
+}
 
+async function submitManualEntries(role) {
   resetMessages();
 
-  try {
-    const data = await importTeachers(teacherCsvFile.value);
-    teacherImportMessage.value = `Imported ${data.insertedCount} teachers.`;
-    teacherCsvFile.value = null;
-    await refreshAll();
-  } catch (error) {
-    teacherImportError.value = describeApiError(error);
-  }
-}
-
-function buildManualStudentCsv(rows) {
-  const header = [
-    'username',
-    'password',
-    'role',
-    'is_active',
-    'student_number',
-    'name',
-    'email',
-    'program',
-  ];
-
-  const csvRows = rows.map((row) =>
-    [
-      row.username.trim(),
-      row.password,
-      'student',
-      row.isActive ? 'true' : 'false',
-      row.studentNumber.trim(),
-      row.name.trim(),
-      row.email.trim(),
-      row.program.trim(),
-    ]
-      .map(toCsvField)
-      .join(','),
-  );
-
-  return [header.join(','), ...csvRows].join('\n');
-}
-
-async function submitManualStudents() {
-  resetMessages();
-
-  const rows = manualRows.value.filter((row) => !isManualRowEmpty(row));
+  const rows = manualRows[role].filter((row) => !isManualRowEmpty(row));
   if (rows.length === 0) {
-    manualImportError.value = 'Enter at least one student row before submitting.';
+    manualErrors[role] = `Enter at least one ${role} row before submitting.`;
     return;
   }
 
   try {
-    const file = new File([buildManualStudentCsv(rows)], 'students-manual.csv', {
+    const file = new File([buildManualCsv(role, rows)], `${role}s-manual.csv`, {
       type: 'text/csv',
     });
-    const data = await importStudents(file);
-    manualImportMessage.value = `Imported ${data.insertedCount} students from manual entry.`;
-    manualRows.value = [createEmptyStudentRow()];
+    const data = await importConfigs[role].importApi(file);
+    manualMessages[role] = `Imported ${data.insertedCount} ${role === 'student' ? 'students' : 'teachers'} from manual entry.`;
+    manualRows[role] = [createEmptyManualRow(role)];
     await refreshAll();
   } catch (error) {
-    manualImportError.value = describeApiError(error);
+    manualErrors[role] = describeApiError(error);
   }
 }
 
-function addManualRow() {
-  manualRows.value.push(createEmptyStudentRow());
+function addManualRow(role) {
+  manualRows[role].push(createEmptyManualRow(role));
 }
 
-function removeManualRow(index) {
-  if (manualRows.value.length === 1) {
-    manualRows.value[0] = createEmptyStudentRow();
+function removeManualRow(role, index) {
+  if (manualRows[role].length === 1) {
+    manualRows[role][0] = createEmptyManualRow(role);
     return;
   }
 
-  manualRows.value.splice(index, 1);
+  manualRows[role].splice(index, 1);
 }
 
 function toggleStudentSelection(studentId, checked) {
@@ -405,64 +503,99 @@ onMounted(async () => {
       </div>
     </section>
 
-    <section v-else-if="activeTab === 'students'" class="stack-lg">
-      <div class="grid-two">
-        <div class="panel stack">
-          <h2>CSV Import</h2>
-          <p class="muted">Upload a UTF-8 student CSV with the PRD header order.</p>
-          <input accept=".csv,text/csv" type="file" @change="studentCsvFile = $event.target.files?.[0] || null" />
-          <p v-if="studentImportMessage" class="feedback success">{{ studentImportMessage }}</p>
-          <p v-if="studentImportError" class="feedback error">{{ studentImportError }}</p>
-          <button class="button primary" @click="submitStudentCsvImport">Import Students</button>
+    <section v-else-if="activeTab === 'students' || activeTab === 'teachers'" class="stack-lg">
+      <div class="grid-two import-grid">
+        <div class="panel import-panel">
+          <div class="import-panel-header stack">
+            <h2>CSV Import</h2>
+            <p class="muted">
+              Upload a UTF-8 {{ importConfigs[activeImportRole].csvLabel }} CSV with the PRD header order.
+            </p>
+          </div>
+
+          <div class="import-panel-body stack">
+            <input
+              accept=".csv,text/csv"
+              type="file"
+              @change="setCsvFile(activeImportRole, $event.target.files?.[0] || null)"
+            />
+            <p v-if="importMessages[activeImportRole]" class="feedback success">{{ importMessages[activeImportRole] }}</p>
+            <p v-if="importErrors[activeImportRole]" class="feedback error">{{ importErrors[activeImportRole] }}</p>
+          </div>
+
+          <button class="button primary import-panel-action" @click="submitCsvImport(activeImportRole)">
+            {{ importConfigs[activeImportRole].importActionLabel }}
+          </button>
         </div>
 
         <div class="panel stack">
-          <div class="row-between">
-            <div>
-              <h2>Manual Entry</h2>
-              <p class="muted">The table starts with one row and submits through the same CSV import API.</p>
-            </div>
-            <button class="button" type="button" @click="addManualRow">+ Row</button>
+          <div>
+            <h2>Manual Entry</h2>
+            <p class="muted">The table starts with one row and submits through the same CSV import API.</p>
           </div>
 
           <div class="table-wrap">
-            <table>
+            <table class="manual-entry-table">
               <thead>
                 <tr>
-                  <th>Username</th>
-                  <th>Password</th>
-                  <th>Active</th>
-                  <th>Student Number</th>
-                  <th>Name</th>
-                  <th>Email</th>
-                  <th>Program</th>
-                  <th></th>
+                  <th class="manual-row-action-cell"></th>
+                  <th class="manual-row-active-cell">Active</th>
+                  <th v-for="column in importConfigs[activeImportRole].headers" :key="column.key">
+                    {{ column.label }}
+                  </th>
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="(row, index) in manualRows" :key="index">
-                  <td><input v-model="row.username" /></td>
-                  <td><input v-model="row.password" type="text" /></td>
-                  <td><input v-model="row.isActive" type="checkbox" /></td>
-                  <td><input v-model="row.studentNumber" /></td>
-                  <td><input v-model="row.name" /></td>
-                  <td><input v-model="row.email" type="email" /></td>
-                  <td><input v-model="row.program" /></td>
-                  <td><button class="button danger" type="button" @click="removeManualRow(index)">Remove</button></td>
+                <tr v-for="(row, index) in manualRows[activeImportRole]" :key="index">
+                  <td class="manual-row-action-cell">
+                    <button
+                      class="manual-row-button manual-row-remove"
+                      type="button"
+                      aria-label="Remove row"
+                      @click="removeManualRow(activeImportRole, index)"
+                    >
+                      -
+                    </button>
+                  </td>
+                  <td class="manual-row-active-cell">
+                    <button
+                      class="manual-row-button manual-row-active"
+                      :class="{ 'is-active': row.isActive }"
+                      type="button"
+                      :aria-label="row.isActive ? 'Set inactive' : 'Set active'"
+                      @click="row.isActive = !row.isActive"
+                    ></button>
+                  </td>
+                  <td v-for="column in importConfigs[activeImportRole].headers" :key="column.key">
+                    <input v-model="row[column.key]" :type="column.type" />
+                  </td>
+                </tr>
+                <tr>
+                  <td class="manual-row-action-cell">
+                    <button
+                      class="manual-row-button manual-row-add"
+                      type="button"
+                      aria-label="Add row"
+                      @click="addManualRow(activeImportRole)"
+                    >
+                      +
+                    </button>
+                  </td>
+                  <td :colspan="importConfigs[activeImportRole].headers.length + 1"></td>
                 </tr>
               </tbody>
             </table>
           </div>
 
-          <p v-if="manualImportMessage" class="feedback success">{{ manualImportMessage }}</p>
-          <p v-if="manualImportError" class="feedback error">{{ manualImportError }}</p>
-          <button class="button primary" type="button" @click="submitManualStudents">
-            Submit Manual Students
+          <p v-if="manualMessages[activeImportRole]" class="feedback success">{{ manualMessages[activeImportRole] }}</p>
+          <p v-if="manualErrors[activeImportRole]" class="feedback error">{{ manualErrors[activeImportRole] }}</p>
+          <button class="button primary import-panel-action" type="button" @click="submitManualEntries(activeImportRole)">
+            {{ importConfigs[activeImportRole].manualActionLabel }}
           </button>
         </div>
       </div>
 
-      <div class="panel stack">
+      <div v-if="activeTab === 'students'" class="panel stack">
         <div class="toolbar">
           <label class="field compact">
             <span>Assignment Status</span>
@@ -506,19 +639,8 @@ onMounted(async () => {
           </table>
         </div>
       </div>
-    </section>
 
-    <section v-else-if="activeTab === 'teachers'" class="stack-lg">
-      <div class="panel stack">
-        <h2>Teacher CSV Import</h2>
-        <p class="muted">Upload a UTF-8 teacher CSV with the PRD header order.</p>
-        <input accept=".csv,text/csv" type="file" @change="teacherCsvFile = $event.target.files?.[0] || null" />
-        <p v-if="teacherImportMessage" class="feedback success">{{ teacherImportMessage }}</p>
-        <p v-if="teacherImportError" class="feedback error">{{ teacherImportError }}</p>
-        <button class="button primary" @click="submitTeacherCsvImport">Import Teachers</button>
-      </div>
-
-      <div class="panel stack">
+      <div v-else class="panel stack">
         <div class="table-wrap">
           <table>
             <thead>
