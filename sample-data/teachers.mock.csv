@@ -1,0 +1,4 @@
+username,password,role,is_active,staff_number,name,email,department
+teacher001,Pass123456,teacher,true,T2026001,Chen Hao,chen.hao@example.com,Computer Science
+teacher002,Pass123456,teacher,true,T2026002,Liu Yan,liu.yan@example.com,Software Engineering
+teacher003,Pass123456,teacher,true,T2026003,Zhao Lin,zhao.lin@example.com,Data Science
