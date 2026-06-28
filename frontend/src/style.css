@@ -48,6 +48,7 @@ thead th {
   font-size: 0.8rem;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+  white-space: nowrap;
 }
 
 input,
@@ -96,11 +97,15 @@ input[type='checkbox'] {
 
 .header-actions,
 .header-nav,
-.toolbar,
-.row-between,
 .inline-form {
   display: flex;
   align-items: center;
+  gap: 0.75rem;
+}
+
+.toolbar {
+  display: flex;
+  align-items: flex-end;
   gap: 0.75rem;
 }
 
@@ -222,6 +227,7 @@ h2 {
   color: #173047;
   cursor: pointer;
   padding: 0.65rem 1rem;
+  white-space: nowrap;
 }
 
 .button:disabled {
@@ -233,11 +239,6 @@ h2 {
   border-color: #1f6c54;
   background: #1f6c54;
   color: #fff;
-}
-
-.button.danger {
-  border-color: #c87a6a;
-  color: #9f3d28;
 }
 
 .feedback {
@@ -274,6 +275,7 @@ h2 {
 
 .grid-two {
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
 }
 
 .summary-card {
@@ -299,6 +301,89 @@ h2 {
 
 .table-wrap {
   overflow-x: auto;
+}
+
+.import-grid {
+  align-items: stretch;
+}
+
+.import-panel {
+  display: grid;
+  grid-template-rows: auto minmax(240px, 1fr) auto;
+  gap: 1rem;
+}
+
+.import-panel-body input[type='file'] {
+  height: 100%;
+  min-height: 240px;
+}
+
+.import-panel-action {
+  align-self: end;
+  min-height: 48px;
+}
+
+.manual-entry-table {
+  --manual-action-column-width: 2.75rem;
+  --manual-active-column-width: 5rem;
+  --manual-field-column-width: 10rem;
+  table-layout: fixed;
+  width: max-content;
+  min-width: 100%;
+}
+
+.manual-row-action-cell {
+  width: var(--manual-action-column-width);
+  min-width: var(--manual-action-column-width);
+  max-width: var(--manual-action-column-width);
+  text-align: center;
+  vertical-align: middle;
+}
+
+.manual-row-active-cell {
+  width: var(--manual-active-column-width);
+  min-width: var(--manual-active-column-width);
+  max-width: var(--manual-active-column-width);
+  text-align: center;
+  vertical-align: middle;
+}
+
+.manual-entry-table th:not(.manual-row-action-cell, .manual-row-active-cell),
+.manual-entry-table td:not(.manual-row-action-cell, .manual-row-active-cell) {
+  width: var(--manual-field-column-width);
+  min-width: var(--manual-field-column-width);
+  max-width: var(--manual-field-column-width);
+}
+
+.manual-row-button {
+  display: inline-grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border: 1px solid;
+  border-radius: 50%;
+  background: #fff;
+  cursor: pointer;
+  font-size: 1.15rem;
+  line-height: 1;
+}
+
+.manual-row-remove {
+  border-color: #c87a6a;
+  color: #9f3d28;
+}
+
+.manual-row-add {
+  border-color: #1f6c54;
+  color: #1f6c54;
+}
+
+.manual-row-active {
+  border-color: #1f6c54;
+}
+
+.manual-row-active.is-active {
+  background: #1f6c54;
 }
 
 .badge-row {
@@ -354,7 +439,6 @@ h2 {
 
   .app-header,
   .toolbar,
-  .row-between,
   .inline-form {
     align-items: stretch;
     flex-direction: column;
