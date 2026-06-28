@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { API_BASE_URL, fetchStudentDashboard, uploadStudentReport } from '../api.js';
 import { describeApiError, formatDateTime, formatGrade } from '../utils.js';
 
@@ -9,6 +9,7 @@ const successMessage = ref('');
 const loading = ref(false);
 const progressFile = ref(null);
 const finalFile = ref(null);
+const canUploadFinalReport = computed(() => Boolean(student.value?.reports.progress));
 
 function reportDownloadUrl(reportId) {
   return `${API_BASE_URL}/reports/${reportId}/download`;
@@ -29,6 +30,11 @@ async function loadStudent() {
 }
 
 async function submitReport(type) {
+  if (type === 'final' && !canUploadFinalReport.value) {
+    errorMessage.value = 'Upload a progress report before uploading the final report.';
+    return;
+  }
+
   const file = type === 'progress' ? progressFile.value : finalFile.value;
   if (!file) {
     errorMessage.value = `Choose a ${type} report first.`;
@@ -122,6 +128,7 @@ onMounted(loadStudent);
 
         <article class="panel stack">
           <h2>Final Report</h2>
+          <p v-if="!canUploadFinalReport" class="muted">Upload a progress report before uploading the final report.</p>
           <p class="muted">First upload: {{ formatDateTime(student.reports.final?.firstUploadedAt) }}</p>
           <p class="muted">Latest upload: {{ formatDateTime(student.reports.final?.uploadedAt) }}</p>
           <a
@@ -134,13 +141,13 @@ onMounted(loadStudent);
           </a>
           <input
             accept=".pdf,.doc,.docx"
-            :disabled="!student.assignment || student.assignment.isFinalized || loading"
+            :disabled="!student.assignment || student.assignment.isFinalized || loading || !canUploadFinalReport"
             type="file"
             @change="finalFile = $event.target.files?.[0] || null"
           />
           <button
             class="button primary"
-            :disabled="!student.assignment || student.assignment.isFinalized || loading"
+            :disabled="!student.assignment || student.assignment.isFinalized || loading || !canUploadFinalReport"
             @click="submitReport('final')"
           >
             Upload Final Report
