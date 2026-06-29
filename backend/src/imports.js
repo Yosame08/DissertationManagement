@@ -86,7 +86,7 @@ function splitCsvLine(line) {
   return values;
 }
 
-function parseCsvText(csvText, role) {
+export function parseCsvText(csvText, role) {
   const config = importConfigs[role];
   const lines = csvText.replace(/^\uFEFF/, '').split(/\r?\n/);
 
@@ -262,7 +262,6 @@ async function normalizeRows(client, role, csvText) {
     return {
       username,
       password,
-      role: roleValue,
       isActive: parseBooleanValue(row.is_active.trim(), row.lineNumber),
       identifier,
       name,
