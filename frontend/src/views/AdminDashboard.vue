@@ -2,13 +2,13 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import {
-  API_BASE_URL,
   assignStudents,
   fetchAdminOverview,
   fetchAdminStudents,
   fetchAdminTeachers,
   importStudents,
   importTeachers,
+  reportDownloadUrl,
 } from '../api.js';
 import {
   describeApiError,
@@ -19,18 +19,7 @@ import {
 } from '../utils.js';
 
 const route = useRoute();
-const activeTab = computed(() => {
-  if (route.path.startsWith('/admin/students')) {
-    return 'students';
-  }
-  if (route.path.startsWith('/admin/teachers')) {
-    return 'teachers';
-  }
-  if (route.path.startsWith('/admin/assignments')) {
-    return 'assignments';
-  }
-  return 'overview';
-});
+const activeTab = computed(() => route.meta.tab || 'overview');
 const activeImportRole = computed(() => (activeTab.value === 'teachers' ? 'teacher' : 'student'));
 
 const teachers = ref([]);
@@ -89,9 +78,7 @@ const assignmentError = ref('');
 
 const importConfigs = {
   student: {
-    title: 'Students',
     csvLabel: 'student',
-    roleValue: 'student',
     importActionLabel: 'Import Students',
     manualActionLabel: 'Submit Manual Students',
     csvFileRef: studentCsvFile,
@@ -128,9 +115,7 @@ const importConfigs = {
     },
   },
   teacher: {
-    title: 'Teachers',
     csvLabel: 'teacher',
-    roleValue: 'teacher',
     importActionLabel: 'Import Teachers',
     manualActionLabel: 'Submit Manual Teachers',
     csvFileRef: teacherCsvFile,
@@ -363,10 +348,6 @@ async function submitAssignments() {
   } finally {
     loading.assignments = false;
   }
-}
-
-function reportDownloadUrl(reportId) {
-  return `${API_BASE_URL}/reports/${reportId}/download`;
 }
 
 onMounted(async () => {

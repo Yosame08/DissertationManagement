@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue';
-import { API_BASE_URL, fetchStudentDashboard, uploadStudentReport } from '../api.js';
+import { fetchStudentDashboard, reportDownloadUrl, uploadStudentReport } from '../api.js';
 import { describeApiError, formatDateTime, formatGrade } from '../utils.js';
 
 const student = ref(null);
@@ -10,10 +10,6 @@ const loading = ref(false);
 const progressFile = ref(null);
 const finalFile = ref(null);
 const canUploadFinalReport = computed(() => Boolean(student.value?.reports.progress));
-
-function reportDownloadUrl(reportId) {
-  return `${API_BASE_URL}/reports/${reportId}/download`;
-}
 
 async function loadStudent() {
   loading.value = true;

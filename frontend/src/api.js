@@ -99,6 +99,10 @@ export function fetchStudentDashboard() {
   return apiRequest('/student/me');
 }
 
+export function reportDownloadUrl(reportId) {
+  return buildUrl(`/reports/${reportId}/download`);
+}
+
 export function uploadStudentReport(formData) {
   return apiRequest('/student/reports', { method: 'POST', body: formData });
 }

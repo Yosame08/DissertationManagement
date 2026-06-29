@@ -1,6 +1,6 @@
 <script setup>
 import { onMounted, reactive, ref } from 'vue';
-import { API_BASE_URL, fetchTeacherStudents, finalizeTeacherStudent, updateTeacherGrade } from '../api.js';
+import { fetchTeacherStudents, finalizeTeacherStudent, reportDownloadUrl, updateTeacherGrade } from '../api.js';
 import { describeApiError, formatDateTime, formatGrade } from '../utils.js';
 
 const students = ref([]);
@@ -9,10 +9,6 @@ const loading = ref(false);
 const errorMessage = ref('');
 const successMessage = ref('');
 const gradeDrafts = reactive({});
-
-function reportDownloadUrl(reportId) {
-  return `${API_BASE_URL}/reports/${reportId}/download`;
-}
 
 function syncGradeDrafts() {
   students.value.forEach((student) => {
