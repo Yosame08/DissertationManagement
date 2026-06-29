@@ -8,20 +8,13 @@ import { access, mkdir, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { allowedReportExtensions, allowedReportMimeTypes, corsOrigin, isProduction, maxReportFileSizeBytes, port, sessionCookieName, sessionLifetimeMs, uploadDir } from './config.js';
 import { checkDatabase, pool } from './db.js';
+import { AppError } from './errors.js';
 import { importUsersFromCsvText, isImportValidationError } from './imports.js';
+import { normalizeFinalGrade, normalizePositiveInteger } from './validators.js';
 
 await mkdir(uploadDir, { recursive: true });
 
 const app = express();
-
-class AppError extends Error {
-  constructor(status, message, details = null) {
-    super(message);
-    this.name = 'AppError';
-    this.status = status;
-    this.details = details;
-  }
-}
 
 function asyncHandler(handler) {
   return (request, response, next) => {
@@ -72,29 +65,6 @@ function clearSessionCookie(response) {
     path: '/',
     secure: isProduction,
   });
-}
-
-function normalizePositiveInteger(value, fieldName) {
-  const normalized = Number.parseInt(String(value), 10);
-  if (!Number.isInteger(normalized) || normalized <= 0) {
-    throw new AppError(400, `${fieldName} must be a positive integer.`);
-  }
-  return normalized;
-}
-
-function normalizeFinalGrade(value) {
-  const rawValue = typeof value === 'string' ? value.trim() : value;
-
-  if (rawValue === '' || rawValue === null || rawValue === undefined) {
-    throw new AppError(400, 'finalGrade must be a number from 0 to 100.');
-  }
-
-  const finalGrade = Number(rawValue);
-  if (!Number.isFinite(finalGrade) || finalGrade < 0 || finalGrade > 100) {
-    throw new AppError(400, 'finalGrade must be a number from 0 to 100.');
-  }
-
-  return finalGrade;
 }
 
 function ensureRoleProfile(user, roleKey) {
@@ -930,6 +900,10 @@ app.patch(
       [finalGrade, studentId, teacherId],
     );
 
+    if (result.rowCount === 0) {
+      throw new AppError(409, 'Finalized records cannot be changed.');
+    }
+
     response.json({ assignment: mapAssignmentRow(result.rows[0]) });
   }),
 );
@@ -965,6 +939,10 @@ app.post(
       `,
       [studentId, teacherId],
     );
+
+    if (result.rowCount === 0) {
+      throw new AppError(409, 'Finalized records cannot be changed.');
+    }
 
     response.json({ assignment: mapAssignmentRow(result.rows[0]) });
   }),
