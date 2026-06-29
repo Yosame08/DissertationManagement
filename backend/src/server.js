@@ -179,22 +179,7 @@ function mapStudentRecord(row) {
 }
 
 function matchesStatus(record, status) {
-  switch (status) {
-    case 'unassigned':
-      return !record.assignment;
-    case 'assigned':
-      return Boolean(record.assignment);
-    case 'progress_uploaded':
-      return Boolean(record.reports.progress);
-    case 'final_uploaded':
-      return Boolean(record.reports.final);
-    case 'ready_to_grade':
-      return Boolean(record.reports.final) && !record.assignment?.isFinalized;
-    case 'finalized':
-      return Boolean(record.assignment?.isFinalized);
-    default:
-      return true;
-  }
+  return !status || record.statuses.includes(status);
 }
 
 function buildSummary(records) {
@@ -732,26 +717,38 @@ app.post(
       }
 
       const student = students[0];
-      if (!student.assignment) {
-        throw new AppError(409, 'A teacher must be assigned before report upload.');
-      }
-      if (student.assignment.isFinalized) {
-        throw new AppError(409, 'Finalized records cannot be changed.');
-      }
-      if (type === 'final' && !student.reports.progress) {
-        throw new AppError(409, 'A progress report must be uploaded before the final report.');
-      }
-
-      const previousReport = student.reports[type];
       const client = await pool.connect();
 
       try {
         await client.query('begin');
-        const previousPathResult = previousReport
-          ? await client.query('select file_path from reports where id = $1', [previousReport.id])
-          : null;
+
+        const assignmentResult = await client.query(
+          'select id, is_finalized from assignments where student_id = $1 for update',
+          [student.studentId],
+        );
+        if (assignmentResult.rowCount === 0) {
+          throw new AppError(409, 'A teacher must be assigned before report upload.');
+        }
+        if (assignmentResult.rows[0].is_finalized) {
+          throw new AppError(409, 'Finalized records cannot be changed.');
+        }
+
+        if (type === 'final') {
+          const progressResult = await client.query(
+            'select id from reports where student_id = $1 and type = $2',
+            [student.studentId, 'progress'],
+          );
+          if (progressResult.rowCount === 0) {
+            throw new AppError(409, 'A progress report must be uploaded before the final report.');
+          }
+        }
+
+        const previousPathResult = await client.query(
+          'select file_path from reports where student_id = $1 and type = $2 for update',
+          [student.studentId, type],
+        );
         const previousFilePath =
-          previousPathResult && previousPathResult.rowCount > 0
+          previousPathResult.rowCount > 0
             ? previousPathResult.rows[0].file_path
             : null;
 
@@ -828,7 +825,7 @@ app.post(
   }),
 );
 
-async function loadTeacherAssignment(db, studentId, teacherId) {
+async function loadTeacherAssignment(db, studentId, teacherId, { lock = false } = {}) {
   const result = await db.query(
     `
       select
@@ -842,6 +839,7 @@ async function loadTeacherAssignment(db, studentId, teacherId) {
       from assignments a
       left join reports fr on fr.student_id = a.student_id and fr.type = 'final'
       where a.student_id = $1 and a.teacher_id = $2
+      ${lock ? 'for update of a' : ''}
     `,
     [studentId, teacherId],
   );
@@ -879,32 +877,44 @@ app.patch(
     const studentId = normalizePositiveInteger(request.params.studentId, 'studentId');
     const finalGrade = normalizeFinalGrade(request.body.finalGrade);
 
-    const assignment = await loadTeacherAssignment(pool, studentId, teacherId);
-    if (!assignment) {
-      throw new AppError(404, 'Assigned student not found.');
-    }
-    if (!assignment.final_report_id) {
-      throw new AppError(409, 'A final report must be uploaded before grading.');
-    }
-    if (assignment.is_finalized) {
-      throw new AppError(409, 'Finalized records cannot be changed.');
-    }
+    const client = await pool.connect();
 
-    const result = await pool.query(
-      `
-        update assignments
-        set final_grade = $1
-        where student_id = $2 and teacher_id = $3 and is_finalized = false
-        returning id, student_id, teacher_id, final_grade, is_finalized, finalized_at
-      `,
-      [finalGrade, studentId, teacherId],
-    );
+    try {
+      await client.query('begin');
 
-    if (result.rowCount === 0) {
-      throw new AppError(409, 'Finalized records cannot be changed.');
+      const assignment = await loadTeacherAssignment(client, studentId, teacherId, { lock: true });
+      if (!assignment) {
+        throw new AppError(404, 'Assigned student not found.');
+      }
+      if (!assignment.final_report_id) {
+        throw new AppError(409, 'A final report must be uploaded before grading.');
+      }
+      if (assignment.is_finalized) {
+        throw new AppError(409, 'Finalized records cannot be changed.');
+      }
+
+      const result = await client.query(
+        `
+          update assignments
+          set final_grade = $1
+          where student_id = $2 and teacher_id = $3 and is_finalized = false
+          returning id, student_id, teacher_id, final_grade, is_finalized, finalized_at
+        `,
+        [finalGrade, studentId, teacherId],
+      );
+
+      if (result.rowCount === 0) {
+        throw new AppError(409, 'Finalized records cannot be changed.');
+      }
+
+      await client.query('commit');
+      response.json({ assignment: mapAssignmentRow(result.rows[0]) });
+    } catch (error) {
+      await client.query('rollback').catch(() => {});
+      throw error;
+    } finally {
+      client.release();
     }
-
-    response.json({ assignment: mapAssignmentRow(result.rows[0]) });
   }),
 );
 
@@ -915,36 +925,47 @@ app.post(
   asyncHandler(async (request, response) => {
     const teacherId = ensureRoleProfile(request.authUser, 'teacher');
     const studentId = normalizePositiveInteger(request.params.studentId, 'studentId');
-    const assignment = await loadTeacherAssignment(pool, studentId, teacherId);
+    const client = await pool.connect();
 
-    if (!assignment) {
-      throw new AppError(404, 'Assigned student not found.');
-    }
-    if (!assignment.final_report_id) {
-      throw new AppError(409, 'A final report must be uploaded before finalization.');
-    }
-    if (assignment.final_grade === null) {
-      throw new AppError(409, 'A final grade is required before finalization.');
-    }
-    if (assignment.is_finalized) {
-      throw new AppError(409, 'Finalized records cannot be changed.');
-    }
+    try {
+      await client.query('begin');
 
-    const result = await pool.query(
-      `
-        update assignments
-        set is_finalized = true, finalized_at = now()
-        where student_id = $1 and teacher_id = $2 and is_finalized = false
-        returning id, student_id, teacher_id, final_grade, is_finalized, finalized_at
-      `,
-      [studentId, teacherId],
-    );
+      const assignment = await loadTeacherAssignment(client, studentId, teacherId, { lock: true });
+      if (!assignment) {
+        throw new AppError(404, 'Assigned student not found.');
+      }
+      if (!assignment.final_report_id) {
+        throw new AppError(409, 'A final report must be uploaded before finalization.');
+      }
+      if (assignment.final_grade === null) {
+        throw new AppError(409, 'A final grade is required before finalization.');
+      }
+      if (assignment.is_finalized) {
+        throw new AppError(409, 'Finalized records cannot be changed.');
+      }
 
-    if (result.rowCount === 0) {
-      throw new AppError(409, 'Finalized records cannot be changed.');
+      const result = await client.query(
+        `
+          update assignments
+          set is_finalized = true, finalized_at = now()
+          where student_id = $1 and teacher_id = $2 and is_finalized = false
+          returning id, student_id, teacher_id, final_grade, is_finalized, finalized_at
+        `,
+        [studentId, teacherId],
+      );
+
+      if (result.rowCount === 0) {
+        throw new AppError(409, 'Finalized records cannot be changed.');
+      }
+
+      await client.query('commit');
+      response.json({ assignment: mapAssignmentRow(result.rows[0]) });
+    } catch (error) {
+      await client.query('rollback').catch(() => {});
+      throw error;
+    } finally {
+      client.release();
     }
-
-    response.json({ assignment: mapAssignmentRow(result.rows[0]) });
   }),
 );
 

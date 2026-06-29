@@ -487,7 +487,7 @@ onMounted(async () => {
     <section v-else-if="activeTab === 'students' || activeTab === 'teachers'" class="stack-lg">
       <div class="grid-two import-grid">
         <div class="panel import-panel">
-          <div class="import-panel-header stack">
+          <div class="stack">
             <h2>CSV Import</h2>
             <p class="muted">
               Upload a UTF-8 {{ importConfigs[activeImportRole].csvLabel }} CSV with the PRD header order.

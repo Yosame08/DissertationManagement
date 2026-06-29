@@ -25,7 +25,7 @@ function normalizeGradeDraft(value) {
   }
 
   const numeric = Number(rawValue);
-  return Number.isFinite(numeric) ? numeric : null;
+  return Number.isFinite(numeric) && numeric >= 0 && numeric <= 100 ? numeric : null;
 }
 
 async function loadStudents() {
